@@ -23,6 +23,12 @@ from config import (
     UTC_TIMEZONE,
 )
 from generator import Generator
+from gpx_utils import create_gpx_track, create_gpx_extension, download_gpx_file
+from tcx_utils import (
+    create_tcx_root,
+    create_tcx_activity,
+)
+from activity_utils import make_activity_dict, make_activity_namedtuple
 from utils import adjust_time
 
 TOKEN_REFRESH_URL = "https://sport.health.heytapmobi.com/open/v1/oauth/token"
@@ -73,9 +79,6 @@ DETAILED_SPORT_DATA_API = "https://sport.health.heytapmobi.com/open/v2/data/spor
 
 # If your points need trans from gcj02 to wgs84 coordinate which use by Mapbox
 TRANS_GCJ02_TO_WGS84 = True
-
-# May be Forerunner 945?
-CONNECT_API_PART_NUMBER = "006-D2449-00"
 
 AVAILABLE_OUTDOOR_SPORT_MODE = [
     1,  # WALK
@@ -223,35 +226,36 @@ def parse_raw_data_to_name_tuple(sport_data, with_gpx, with_tcx):
     if not other_data["totalTime"]:
         print(f"ID {oppo_id} has no total time just ignore please check")
         return
-    d = {
-        "id": int(oppo_id),
-        "name": "activity from oppo",
-        # future to support others workout now only for run
-        "type": map_oppo_fit_type_to_strava_activity_type(sport_data["sportMode"]),
-        "subtype": (
-            "indoor"
-            if sport_data["sportMode"] in AVAILABLE_INDOOR_SPORT_MODE
-            else map_oppo_fit_type_to_strava_activity_type(sport_data["sportMode"])
-        ),
-        "start_date": datetime.strftime(start_date, "%Y-%m-%d %H:%M:%S"),
-        "end": datetime.strftime(end, "%Y-%m-%d %H:%M:%S"),
-        "start_date_local": datetime.strftime(start_date_local, "%Y-%m-%d %H:%M:%S"),
-        "end_local": datetime.strftime(end_local, "%Y-%m-%d %H:%M:%S"),
-        "length": other_data["totalDistance"],
-        "average_heartrate": int(avg_heart_rate) if avg_heart_rate else None,
-        "map": run_map(polyline_str),
-        "start_latlng": start_latlng,
-        "distance": other_data["totalDistance"],
-        "moving_time": timedelta(seconds=other_data["totalTime"]),
-        "elapsed_time": timedelta(
+    sport_type = map_oppo_fit_type_to_strava_activity_type(sport_data["sportMode"])
+    subtype = (
+        "indoor"
+        if sport_data["sportMode"] in AVAILABLE_INDOOR_SPORT_MODE
+        else sport_type
+    )
+    d = make_activity_dict(
+        activity_id=oppo_id,
+        name="activity from oppo",
+        sport_type=sport_type,
+        subtype=subtype,
+        start_date=start_date,
+        end_date=end,
+        start_date_local=start_date_local,
+        end_date_local=end_local,
+        distance=other_data["totalDistance"],
+        moving_time=timedelta(seconds=other_data["totalTime"]),
+        elapsed_time=timedelta(
             seconds=int((sport_data["endTime"] - sport_data["startTime"]) / 1000)
         ),
-        "average_speed": other_data["totalDistance"] / other_data["totalTime"] * 1000,
-        "elevation_gain": elevation_gain,
-        "location_country": location_country,
-        "source": sport_data["deviceName"],
-    }
-    return namedtuple("x", d.keys())(*d.values())
+        average_heartrate=avg_heart_rate,
+        average_speed=other_data["totalDistance"] / other_data["totalTime"] * 1000,
+        polyline_str=polyline_str,
+        start_latlng=start_latlng,
+        elevation_gain=elevation_gain,
+        location_country=location_country,
+        source=sport_data["deviceName"],
+        run_map_factory=run_map,
+    )
+    return make_activity_namedtuple(d)
 
 
 def get_all_oppo_tracks(
@@ -340,16 +344,10 @@ def map_oppo_fit_type_to_strava_activity_type(oppo_type):
 
 
 def parse_points_to_gpx(sport_data, points_dict_list):
-    gpx = gpxpy.gpx.GPX()
-    gpx.nsmap["gpxtpx"] = "http://www.garmin.com/xmlschemas/TrackPointExtension/v1"
-    gpx_track = gpxpy.gpx.GPXTrack()
-    gpx_track.name = f"""gpx from {sport_data["deviceName"]}"""
-    gpx_track.type = map_oppo_fit_type_to_gpx_type(sport_data["sportMode"])
-    gpx.tracks.append(gpx_track)
-
-    # Create first segment in our GPX track:
-    gpx_segment = gpxpy.gpx.GPXTrackSegment()
-    gpx_track.segments.append(gpx_segment)
+    gpx, gpx_segment = create_gpx_track(
+        f"""gpx from {sport_data["deviceName"]}""",
+        map_oppo_fit_type_to_gpx_type(sport_data["sportMode"]),
+    )
     for p in points_dict_list:
         point = gpxpy.gpx.GPXTrackPoint(
             latitude=p["latitude"],
@@ -357,34 +355,16 @@ def parse_points_to_gpx(sport_data, points_dict_list):
             time=p["time"],
             elevation=p.get("elevation"),
         )
-        hr = p.get("hr")
-        cad = p.get("cad")
-        if hr is not None or cad is not None:
-            hr_str = f"""<gpxtpx:hr>{hr}</gpxtpx:hr>""" if hr is not None else ""
-            cad_str = (
-                f"""<gpxtpx:cad>{p["cad"]}</gpxtpx:cad>""" if cad is not None else ""
-            )
-            gpx_extension = ET.fromstring(
-                f"""<gpxtpx:TrackPointExtension xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
-                    {hr_str}
-                    {cad_str}
-                    </gpxtpx:TrackPointExtension>
-                    """
-            )
-            point.extensions.append(gpx_extension)
+        ext = create_gpx_extension(heart_rate=p.get("hr"), cadence=p.get("cad"))
+        if ext is not None:
+            point.extensions.append(ext)
         gpx_segment.points.append(point)
     return gpx
 
 
 def download_keep_gpx(gpx_data, keep_id):
-    try:
-        print(f"downloading keep_id {str(keep_id)} gpx")
-        file_path = os.path.join(GPX_FOLDER, str(keep_id) + ".gpx")
-        with open(file_path, "w") as fb:
-            fb.write(gpx_data)
-    except Exception as e:
-        print(f"wrong id {keep_id}: {str(e)}")
-        pass
+    print(f"downloading keep_id {str(keep_id)} gpx")
+    download_gpx_file(gpx_data, keep_id, GPX_FOLDER)
 
 
 def prepare_track_points(sport_data, with_gpx):
@@ -456,43 +436,14 @@ def parse_points_to_tcx(sport_data, points_dict_list):
         adjust_time(start_date, UTC_TIMEZONE), "%Y-%m-%dT%H:%M:%SZ"
     )
 
-    # Root node
-    training_center_database = ET.Element(
-        "TrainingCenterDatabase",
-        {
-            "xmlns": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2",
-            "xmlns:ns5": "http://www.garmin.com/xmlschemas/ActivityGoals/v1",
-            "xmlns:ns3": "http://www.garmin.com/xmlschemas/ActivityExtension/v2",
-            "xmlns:ns2": "http://www.garmin.com/xmlschemas/UserProfile/v2",
-            "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-            "xmlns:ns4": "http://www.garmin.com/xmlschemas/ProfileExtension/v1",
-            "xsi:schemaLocation": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd",
-        },
-    )
-    # xml tree
-    ET.ElementTree(training_center_database)
-    # Activities
-    activities = ET.Element("Activities")
-    training_center_database.append(activities)
-    # sport type
+    training_center_database = create_tcx_root()
     sports_type = map_oppo_fit_type_to_gpx_type(sport_data["sportMode"])
-    # activity
-    activity = ET.Element("Activity", {"Sport": sports_type})
-    activities.append(activity)
-    #   Id
-    activity_id = ET.Element("Id")
-    activity_id.text = fit_start_time
-    activity.append(activity_id)
-    #   Creator
-    activity_creator = ET.Element("Creator", {"xsi:type": "Device_t"})
-    activity.append(activity_creator)
-    #       Name
-    activity_creator_name = ET.Element("Name")
-    activity_creator_name.text = sport_data["deviceName"]
-    activity_creator.append(activity_creator_name)
-    activity_creator_product = ET.Element("ProductID")
-    activity_creator_product.text = "3441"
-    activity_creator.append(activity_creator_product)
+    activities, activity, _default_lap = create_tcx_activity(
+        sports_type, fit_start_time, creator_name=sport_data["deviceName"]
+    )
+    # Remove the default lap - oppo uses custom lap splitting below
+    activity.remove(_default_lap)
+    training_center_database.append(activities)
 
     """
     first, find distance split index

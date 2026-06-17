@@ -11,7 +11,7 @@ import requests
 from requests.auth import HTTPBasicAuth
 
 from config import JSON_FILE, SQL_FILE, FOLDER_DICT
-from utils import make_activities_file
+from utils import make_activities_file, get_downloaded_ids
 
 BASE_URL = "https://intervals.icu/api/v1"
 RUNNING_TYPES = ["Run", "VirtualRun", "TrailRun"]
@@ -55,9 +55,6 @@ class IntervalsICU:
         except Exception:
             return None
 
-
-def get_downloaded_ids(folder):
-    return [i.split(".")[0] for i in os.listdir(folder) if not i.startswith(".")]
 
 
 def correct_gpx_gcj02(file_path):

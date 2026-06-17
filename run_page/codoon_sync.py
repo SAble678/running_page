@@ -25,6 +25,16 @@ from config import (
     start_point,
 )
 from generator import Generator
+from gpx_utils import create_gpx_track, download_gpx_file
+from tcx_utils import (
+    CONNECT_API_PART_NUMBER,
+    TCX_TYPE_DICT,
+    create_tcx_root,
+    create_tcx_activity,
+    create_tcx_author,
+    formated_input,
+)
+from activity_utils import make_activity_dict, make_activity_namedtuple
 from tzlocal import get_localzone
 from utils import adjust_time_to_utc, adjust_timestamp_to_utc, to_date
 
@@ -46,8 +56,6 @@ FitType = np.dtype(
 # device info
 user_agent = "CodoonSport(8.9.0 1170;Android 7;Sony XZ1)"
 did = "24-ffffffff-faac-3052-0033-c5870033c587"
-# May be Forerunner 945?
-CONNECT_API_PART_NUMBER = "006-D2449-00"
 
 # fixed params
 base_url = "https://api.codoon.com"
@@ -60,13 +68,6 @@ TYPE_DICT = {
     0: "Hike",
     1: "Run",
     2: "Ride",
-}
-
-# for tcx type
-TCX_TYPE_DICT = {
-    0: "Hiking",
-    1: "Running",
-    2: "Biking",
 }
 
 # only for running sports, if you want others, please change the True to False
@@ -99,23 +100,8 @@ def device_info_headers():
 
 
 def download_codoon_gpx(gpx_data, log_id):
-    try:
-        print(f"downloading codoon {str(log_id)} gpx")
-        file_path = os.path.join(GPX_FOLDER, str(log_id) + ".gpx")
-        with open(file_path, "w") as fb:
-            fb.write(gpx_data)
-    except Exception as e:
-        print(f"wrong id {log_id} error {str(e)}")
-        pass
-
-
-def formated_input(
-    run_data, run_data_label, tcx_label
-):  # load run_data from run_data_label, parse to tcx_label, return xml node
-    fit_data = str(run_data[run_data_label])
-    chile_node = ET.Element(tcx_label)
-    chile_node.text = fit_data
-    return chile_node
+    print(f"downloading codoon {str(log_id)} gpx")
+    download_gpx_file(gpx_data, log_id, GPX_FOLDER)
 
 
 def tcx_output(fit_array, run_data):
@@ -130,46 +116,12 @@ def tcx_output(fit_array, run_data):
     utc = adjust_time_to_utc(to_date(fit_start_time_local), str(get_localzone()))
     fit_start_time = utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    # Root node
-    training_center_database = ET.Element(
-        "TrainingCenterDatabase",
-        {
-            "xmlns": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2",
-            "xmlns:ns5": "http://www.garmin.com/xmlschemas/ActivityGoals/v1",
-            "xmlns:ns3": "http://www.garmin.com/xmlschemas/ActivityExtension/v2",
-            "xmlns:ns2": "http://www.garmin.com/xmlschemas/UserProfile/v2",
-            "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-            "xmlns:ns4": "http://www.garmin.com/xmlschemas/ProfileExtension/v1",
-            "xsi:schemaLocation": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd",
-        },
-    )
-    # xml tree
-    ET.ElementTree(training_center_database)
-    # Activities
-    activities = ET.Element("Activities")
-    training_center_database.append(activities)
-    # sport type
+    training_center_database = create_tcx_root()
     sports_type = TCX_TYPE_DICT.get(run_data["sports_type"])
-    # activity
-    activity = ET.Element("Activity", {"Sport": sports_type})
-    activities.append(activity)
-    #   Id
-    activity_id = ET.Element("Id")
-    activity_id.text = fit_start_time  # Codoon use start_time as ID
-    activity.append(activity_id)
-    #   Creator
-    activity_creator = ET.Element("Creator", {"xsi:type": "Device_t"})
-    activity.append(activity_creator)
-    #       Name
-    activity_creator_name = ET.Element("Name")
-    activity_creator_name.text = "Codoon"
-    activity_creator.append(activity_creator_name)
-    activity_creator_product = ET.Element("ProductID")
-    activity_creator_product.text = "3441"
-    activity_creator.append(activity_creator_product)
-    #   Lap
-    activity_lap = ET.Element("Lap", {"StartTime": fit_start_time})
-    activity.append(activity_lap)
+    activities, activity, activity_lap = create_tcx_activity(
+        sports_type, fit_start_time, creator_name="Codoon"
+    )
+    training_center_database.append(activities)
     #       TotalTimeSeconds
     activity_lap.append(formated_input(run_data, "total_time", "TotalTimeSeconds"))
     #       DistanceMeters
@@ -231,18 +183,7 @@ def tcx_output(fit_array, run_data):
             altitude_meters = ET.Element("AltitudeMeters")
             altitude_meters.text = bytes.decode(i["elevation"])
             tp.append(altitude_meters)
-    # Author
-    author = ET.Element("Author", {"xsi:type": "Application_t"})
-    training_center_database.append(author)
-    author_name = ET.Element("Name")
-    author_name.text = "Connect Api"
-    author.append(author_name)
-    author_lang = ET.Element("LangID")
-    author_lang.text = "en"
-    author.append(author_lang)
-    author_part = ET.Element("PartNumber")
-    author_part.text = CONNECT_API_PART_NUMBER
-    author.append(author_part)
+    training_center_database.append(create_tcx_author())
     # write to TCX file
     try:
         xml_str = minidom.parseString(
@@ -502,7 +443,6 @@ class Codoon:
         return points
 
     def parse_points_to_gpx(self, run_points_data):
-        # TODO for now kind of same as `keep` maybe refactor later
         points_dict_list = []
         for point in run_points_data[:-1]:
             points_dict = {
@@ -514,16 +454,7 @@ class Codoon:
                 ).replace(tzinfo=timezone.utc),
             }
             points_dict_list.append(points_dict)
-        gpx = gpxpy.gpx.GPX()
-        gpx.nsmap["gpxtpx"] = "http://www.garmin.com/xmlschemas/TrackPointExtension/v1"
-        gpx_track = gpxpy.gpx.GPXTrack()
-        gpx_track.name = "gpx from codoon"
-        gpx_track.type = "Run"
-        gpx.tracks.append(gpx_track)
-
-        # Create first segment in our GPX track:
-        gpx_segment = gpxpy.gpx.GPXTrackSegment()
-        gpx_track.segments.append(gpx_segment)
+        gpx, gpx_segment = create_gpx_track("gpx from codoon", "Run")
         for p in points_dict_list:
             point = gpxpy.gpx.GPXTrackPoint(**p)
             gpx_segment.points.append(point)
@@ -607,30 +538,28 @@ class Codoon:
         if not run_data["total_time"]:
             print(f"ID {log_id} has no total time just ignore please check")
             return
-        d = {
-            "id": log_id,
-            "name": str(cast_type) + " from codoon",
-            "type": cast_type,
-            "subtype": cast_type,
-            "start_date": datetime.strftime(start_date, "%Y-%m-%d %H:%M:%S"),
-            "end": datetime.strftime(end_date, "%Y-%m-%d %H:%M:%S"),
-            "start_date_local": datetime.strftime(start_date, "%Y-%m-%d %H:%M:%S"),
-            "end_local": datetime.strftime(end_date, "%Y-%m-%d %H:%M:%S"),
-            "length": run_data["total_length"],
-            "average_heartrate": heart_rate,
-            "map": run_map(polyline_str),
-            "start_latlng": start_latlng,
-            "distance": run_data["total_length"],
-            "moving_time": timedelta(seconds=run_data["total_time"]),
-            "elapsed_time": timedelta(
+        d = make_activity_dict(
+            activity_id=log_id,
+            name=str(cast_type) + " from codoon",
+            sport_type=cast_type,
+            start_date=start_date,
+            end_date=end_date,
+            start_date_local=start_date,
+            end_date_local=end_date,
+            distance=run_data["total_length"],
+            moving_time=timedelta(seconds=run_data["total_time"]),
+            elapsed_time=timedelta(
                 seconds=int((end_date.timestamp() - start_date.timestamp()))
             ),
-            "average_speed": run_data["total_length"] / run_data["total_time"],
-            "elevation_gain": elevation_gain,
-            "location_country": location_country,
-            "source": "Codoon",
-        }
-        return namedtuple("x", d.keys())(*d.values())
+            average_heartrate=heart_rate,
+            polyline_str=polyline_str,
+            start_latlng=start_latlng,
+            elevation_gain=elevation_gain,
+            location_country=location_country,
+            source="Codoon",
+            run_map_factory=run_map,
+        )
+        return make_activity_namedtuple(d)
 
     def get_old_tracks(self, old_ids, with_gpx=False, with_tcx=False):
         run_records = self.get_runs_records()

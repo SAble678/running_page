@@ -22,7 +22,7 @@ import garth
 import httpx
 from config import FOLDER_DICT, JSON_FILE, SQL_FILE
 from garmin_device_adaptor import process_garmin_data
-from utils import make_activities_file
+from utils import make_activities_file, get_downloaded_ids
 
 # logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
@@ -323,10 +323,6 @@ async def gather_with_concurrency(n, tasks):
             return await task
 
     return await asyncio.gather(*(sem_task(task) for task in tasks))
-
-
-def get_downloaded_ids(folder):
-    return [i.split(".")[0] for i in os.listdir(folder) if not i.startswith(".")]
 
 
 def get_garmin_summary_infos(activity_summary, activity_id):

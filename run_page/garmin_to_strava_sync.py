@@ -10,9 +10,9 @@ import sys
 import time
 
 from config import FOLDER_DICT
-from garmin_sync import download_new_activities, get_downloaded_ids
+from garmin_sync import download_new_activities
 from strava_sync import run_strava_sync
-from utils import make_strava_client, upload_file_to_strava
+from utils import make_strava_client, upload_file_to_strava, get_downloaded_ids
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

@@ -28,6 +28,16 @@ from config import (
     start_point,
 )
 from generator import Generator
+from gpx_utils import download_gpx_file
+from tcx_utils import (
+    CONNECT_API_PART_NUMBER,
+    TCX_TYPE_DICT,
+    create_tcx_root,
+    create_tcx_activity,
+    create_tcx_author,
+    formated_input,
+)
+from activity_utils import make_activity_dict, make_activity_namedtuple
 from utils import adjust_time
 
 # struct body
@@ -44,30 +54,13 @@ FitType = np.dtype(
     }
 )
 
-# May be Forerunner 945?
-CONNECT_API_PART_NUMBER = "006-D2449-00"
-
-# for tcx type
-TCX_TYPE_DICT = {
-    0: "Hiking",
-    1: "Running",
-    2: "Biking",
-}
-
-
 def get_md5_data(data):
     return md5(str(data).encode("utf-8")).hexdigest().upper()
 
 
 def download_joyrun_gpx(gpx_data, joyrun_id):
-    try:
-        print(f"downloading joyrun_id {str(joyrun_id)} gpx")
-        file_path = os.path.join(GPX_FOLDER, str(joyrun_id) + ".gpx")
-        with open(file_path, "w") as fb:
-            fb.write(gpx_data)
-    except Exception as e:
-        print(f"wrong id {joyrun_id}: {e}")
-        pass
+    print(f"downloading joyrun_id {str(joyrun_id)} gpx")
+    download_gpx_file(gpx_data, joyrun_id, GPX_FOLDER)
 
 
 def download_joyrun_tcx(tcx_data, joyrun_id):
@@ -79,15 +72,6 @@ def download_joyrun_tcx(tcx_data, joyrun_id):
     except Exception as e:
         print(f"empty database error {str(e)}")
         pass
-
-
-def formated_input(
-    run_data, run_data_label, tcx_label
-):  # load run_data from run_data_label, parse to tcx_label, return xml node
-    fit_data = str(run_data[run_data_label])
-    chile_node = ET.Element(tcx_label)
-    chile_node.text = fit_data
-    return chile_node
 
 
 class JoyrunAuth:
@@ -326,18 +310,10 @@ class Joyrun:
         :param interval:               time interval between each point, in seconds
         """
 
-        # GPX instance
-        gpx = gpxpy.gpx.GPX()
-        gpx.nsmap["gpxtpx"] = "http://www.garmin.com/xmlschemas/TrackPointExtension/v1"
+        from gpx_utils import create_gpx_track
 
-        # GPX Track
-        track = gpxpy.gpx.GPXTrack()
-        track.name = f"gpx from joyrun {start_time}"
-        gpx.tracks.append(track)
-
-        # GPX Track Segment
-        track_segment = gpxpy.gpx.GPXTrackSegment()
-        track.segments.append(track_segment)
+        gpx, track_segment = create_gpx_track(f"gpx from joyrun {start_time}")
+        track = gpx.tracks[0]
 
         # Initialize Pause
         pause_list = Joyrun.PauseList(pause_list)
@@ -406,46 +382,12 @@ class Joyrun:
             "%Y-%m-%dT%H:%M:%SZ", time.localtime(fit_start_time_local)
         )
 
-        # Root node
-        training_center_database = ET.Element(
-            "TrainingCenterDatabase",
-            {
-                "xmlns": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2",
-                "xmlns:ns5": "http://www.garmin.com/xmlschemas/ActivityGoals/v1",
-                "xmlns:ns3": "http://www.garmin.com/xmlschemas/ActivityExtension/v2",
-                "xmlns:ns2": "http://www.garmin.com/xmlschemas/UserProfile/v2",
-                "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-                "xmlns:ns4": "http://www.garmin.com/xmlschemas/ProfileExtension/v1",
-                "xsi:schemaLocation": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd",
-            },
-        )
-        # xml tree
-        ET.ElementTree(training_center_database)
-        # Activities
-        activities = ET.Element("Activities")
-        training_center_database.append(activities)
-        # sport type
+        training_center_database = create_tcx_root()
         sports_type = TCX_TYPE_DICT.get(run_data["type"])
-        # activity
-        activity = ET.Element("Activity", {"Sport": sports_type})
-        activities.append(activity)
-        #   Id
-        activity_id = ET.Element("Id")
-        activity_id.text = fit_start_time  # Joyrun use start_time as ID
-        activity.append(activity_id)
-        #   Creator
-        activity_creator = ET.Element("Creator", {"xsi:type": "Device_t"})
-        activity.append(activity_creator)
-        #       Name
-        activity_creator_name = ET.Element("Name")
-        activity_creator_name.text = "Joyrun"
-        activity_creator.append(activity_creator_name)
-        activity_creator_product = ET.Element("ProductID")
-        activity_creator_product.text = "3441"
-        activity_creator.append(activity_creator_product)
-        #   Lap
-        activity_lap = ET.Element("Lap", {"StartTime": fit_start_time})
-        activity.append(activity_lap)
+        activities, activity, activity_lap = create_tcx_activity(
+            sports_type, fit_start_time, creator_name="Joyrun"
+        )
+        training_center_database.append(activities)
         #       TotalTimeSeconds
         activity_lap.append(formated_input(run_data, "second", "TotalTimeSeconds"))
         #       DistanceMeters
@@ -511,18 +453,7 @@ class Joyrun:
                 # Next pause
                 pause = pause_list.next()
 
-        # Author
-        author = ET.Element("Author", {"xsi:type": "Application_t"})
-        training_center_database.append(author)
-        author_name = ET.Element("Name")
-        author_name.text = "Connect Api"
-        author.append(author_name)
-        author_lang = ET.Element("LangID")
-        author_lang.text = "en"
-        author.append(author_lang)
-        author_part = ET.Element("PartNumber")
-        author_part.text = CONNECT_API_PART_NUMBER
-        author.append(author_part)
+        training_center_database.append(create_tcx_author())
 
         return training_center_database
 
@@ -594,32 +525,27 @@ class Joyrun:
         # joyrun location is kind of fucking strange, you can comments this two lines to make a better location
         if run_data["city"] or run_data["province"]:
             location_country = str(run_data["city"]) + ":" + str(run_data["province"])
-        d = {
-            "id": int(joyrun_id),
-            "name": "run from joyrun",
-            # future to support others workout now only for run
-            "type": "Run",
-            "subtype": "Run",
-            "start_date": datetime.strftime(start_date, "%Y-%m-%d %H:%M:%S"),
-            "end": datetime.strftime(end, "%Y-%m-%d %H:%M:%S"),
-            "start_date_local": datetime.strftime(
-                start_date_local, "%Y-%m-%d %H:%M:%S"
-            ),
-            "end_local": datetime.strftime(end_local, "%Y-%m-%d %H:%M:%S"),
-            "length": run_data["meter"],
-            "average_heartrate": heart_rate,
-            "map": run_map(polyline_str),
-            "start_latlng": start_latlng,
-            "distance": run_data["meter"],
-            "moving_time": timedelta(seconds=run_data["second"]),
-            "elapsed_time": timedelta(
+        d = make_activity_dict(
+            activity_id=joyrun_id,
+            name="run from joyrun",
+            sport_type="Run",
+            start_date=start_date,
+            end_date=end,
+            start_date_local=start_date_local,
+            end_date_local=end_local,
+            distance=run_data["meter"],
+            moving_time=timedelta(seconds=run_data["second"]),
+            elapsed_time=timedelta(
                 seconds=int((run_data["endtime"] - run_data["starttime"]))
             ),
-            "average_speed": run_data["meter"] / run_data["second"],
-            "elevation_gain": elevation_gain,
-            "location_country": location_country,
-        }
-        return namedtuple("x", d.keys())(*d.values())
+            average_heartrate=heart_rate,
+            polyline_str=polyline_str,
+            start_latlng=start_latlng,
+            elevation_gain=elevation_gain,
+            location_country=location_country,
+            run_map_factory=run_map,
+        )
+        return make_activity_namedtuple(d)
 
     def get_all_joyrun_tracks(
         self, old_tracks_ids, with_gpx=False, with_tcx=False, threshold=10
@@ -627,8 +553,8 @@ class Joyrun:
         run_ids = self.get_runs_records_ids()
         old_tracks_ids = [int(i) for i in old_tracks_ids if i.isdigit()]
 
-        old_gpx_ids = os.listdir(GPX_FOLDER)
-        old_gpx_ids = [i.split(".")[0] for i in old_gpx_ids if not i.startswith(".")]
+        from utils import get_downloaded_ids
+        old_gpx_ids = get_downloaded_ids(GPX_FOLDER)
         new_run_ids = list(set(run_ids) - set(old_tracks_ids))
         tracks = []
         seen_runs = {}  # Dictionary to keep track of unique runs with start time as key

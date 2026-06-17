@@ -21,7 +21,10 @@ from config import (
 )
 from Crypto.Cipher import AES
 from generator import Generator
-from utils import adjust_time
+from gpx_utils import create_gpx_track, create_gpx_hr_extension, download_gpx_file
+from tcx_utils import create_tcx_root, create_tcx_activity
+from activity_utils import make_activity_dict, make_activity_namedtuple
+from utils import adjust_time, get_downloaded_ids
 import xml.etree.ElementTree as ET
 
 KEEP_SPORT_TYPES = ["running", "hiking", "cycling"]
@@ -184,30 +187,27 @@ def parse_raw_data_to_nametuple(
     if not run_data["duration"]:
         print(f"ID {keep_id} has no total time just ignore please check")
         return
-    d = {
-        "id": int(keep_id),
-        "name": f"{KEEP2STRAVA[run_data['dataType']]} from keep",
-        # future to support others workout now only for run
-        "type": f"{KEEP2STRAVA[(run_data['dataType'])]}",
-        "subtype": f"{KEEP2STRAVA[(run_data['dataType'])]}",
-        "start_date": datetime.strftime(start_date, "%Y-%m-%d %H:%M:%S"),
-        "end": datetime.strftime(end, "%Y-%m-%d %H:%M:%S"),
-        "start_date_local": datetime.strftime(start_date_local, "%Y-%m-%d %H:%M:%S"),
-        "end_local": datetime.strftime(end_local, "%Y-%m-%d %H:%M:%S"),
-        "length": run_data["distance"],
-        "average_heartrate": int(avg_heart_rate) if avg_heart_rate else None,
-        "map": run_map(polyline_str),
-        "start_latlng": start_latlng,
-        "distance": run_data["distance"],
-        "moving_time": timedelta(seconds=run_data["duration"]),
-        "elapsed_time": timedelta(
+    d = make_activity_dict(
+        activity_id=keep_id,
+        name=f"{KEEP2STRAVA[run_data['dataType']]} from keep",
+        sport_type=KEEP2STRAVA[run_data["dataType"]],
+        start_date=start_date,
+        end_date=end,
+        start_date_local=start_date_local,
+        end_date_local=end_local,
+        distance=run_data["distance"],
+        moving_time=timedelta(seconds=run_data["duration"]),
+        elapsed_time=timedelta(
             seconds=int((run_data["endTime"] - run_data["startTime"]) // 1000)
         ),
-        "average_speed": run_data["distance"] / run_data["duration"],
-        "elevation_gain": elevation_gain,
-        "location_country": str(run_data.get("region", "")),
-    }
-    return namedtuple("x", d.keys())(*d.values())
+        average_heartrate=avg_heart_rate,
+        polyline_str=polyline_str,
+        start_latlng=start_latlng,
+        elevation_gain=elevation_gain,
+        location_country=str(run_data.get("region", "")),
+        run_map_factory=run_map,
+    )
+    return make_activity_namedtuple(d)
 
 
 def get_all_keep_tracks(
@@ -229,18 +229,8 @@ def get_all_keep_tracks(
         runs = get_to_download_runs_ids(s, headers, api)
         runs = [run for run in runs if run.split("_")[1] not in old_tracks_ids]
         print(f"{len(runs)} new keep {api} data to generate")
-        old_gpx_ids = []
-        if with_gpx:
-            old_gpx_ids = os.listdir(GPX_FOLDER)
-            old_gpx_ids = [
-                i.split(".")[0] for i in old_gpx_ids if not i.startswith(".")
-            ]
-        old_tcx_ids = []
-        if with_tcx:
-            old_tcx_ids = os.listdir(TCX_FOLDER)
-            old_tcx_ids = [
-                i.split(".")[0] for i in old_tcx_ids if not i.startswith(".")
-            ]
+        old_gpx_ids = get_downloaded_ids(GPX_FOLDER) if with_gpx else []
+        old_tcx_ids = get_downloaded_ids(TCX_FOLDER) if with_tcx else []
         for run in runs:
             print(f"parsing keep id {run}")
             try:
@@ -259,12 +249,11 @@ def parse_points_to_gpx(run_points_data, start_time, sport_type):
     Convert run points data to GPX format.
 
     Args:
-        run_id (str): The ID of the run.
         run_points_data (list of dict): A list of run data points.
         start_time (int): The start time for adjusting timestamps. Note that the unit of the start_time is millisecond
 
     Returns:
-        gpx_data (str): GPX data in string format.
+        gpx: The GPX object.
     """
     points_dict_list = []
     # early timestamp fields in keep's data stands for delta time, but in newly data timestamp field stands for exactly time,
@@ -288,16 +277,7 @@ def parse_points_to_gpx(run_points_data, start_time, sport_type):
             "hr": point.get("hr"),
         }
         points_dict_list.append(points_dict)
-    gpx = gpxpy.gpx.GPX()
-    gpx.nsmap["gpxtpx"] = "http://www.garmin.com/xmlschemas/TrackPointExtension/v1"
-    gpx_track = gpxpy.gpx.GPXTrack()
-    gpx_track.name = "gpx from keep"
-    gpx_track.type = sport_type
-    gpx.tracks.append(gpx_track)
-
-    # Create first segment in our GPX track:
-    gpx_segment = gpxpy.gpx.GPXTrackSegment()
-    gpx_track.segments.append(gpx_segment)
+    gpx, gpx_segment = create_gpx_track("gpx from keep", sport_type)
     for p in points_dict_list:
         point = gpxpy.gpx.GPXTrackPoint(
             latitude=p["latitude"],
@@ -306,13 +286,7 @@ def parse_points_to_gpx(run_points_data, start_time, sport_type):
             elevation=p.get("elevation"),
         )
         if p.get("hr") is not None:
-            gpx_extension_hr = ET.fromstring(
-                f"""<gpxtpx:TrackPointExtension xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
-                    <gpxtpx:hr>{p["hr"]}</gpxtpx:hr>
-                    </gpxtpx:TrackPointExtension>
-                    """
-            )
-            point.extensions.append(gpx_extension_hr)
+            point.extensions.append(create_gpx_hr_extension(p["hr"]))
         gpx_segment.points.append(point)
     return gpx
 
@@ -333,34 +307,11 @@ def parse_points_to_tcx(run_data, run_points_data, sport_type):
         run_data.get("startTime") // 1000, tz=timezone.utc
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    # Root node
-    training_center_database = ET.Element(
-        "TrainingCenterDatabase",
-        {
-            "xmlns": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2",
-            "xmlns:ns5": "http://www.garmin.com/xmlschemas/ActivityGoals/v1",
-            "xmlns:ns3": "http://www.garmin.com/xmlschemas/ActivityExtension/v2",
-            "xmlns:ns2": "http://www.garmin.com/xmlschemas/UserProfile/v2",
-            "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-            "xmlns:ns4": "http://www.garmin.com/xmlschemas/ProfileExtension/v1",
-            "xsi:schemaLocation": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd",
-        },
+    training_center_database = create_tcx_root()
+    activities, activity, activity_lap = create_tcx_activity(
+        sport_type, fit_start_time
     )
-    # xml tree
-    ET.ElementTree(training_center_database)
-    # Activities
-    activities = ET.Element("Activities")
     training_center_database.append(activities)
-    # activity
-    activity = ET.Element("Activity", {"Sport": sport_type})
-    activities.append(activity)
-    # Id
-    activity_id = ET.Element("Id")
-    activity_id.text = fit_start_time  # Keep use start_time as ID
-    activity.append(activity_id)
-    # Lap
-    activity_lap = ET.Element("Lap", {"StartTime": fit_start_time})
-    activity.append(activity_lap)
     # TotalTimeSeconds
     activity_total_time = ET.Element("TotalTimeSeconds")
     activity_total_time.text = str(run_data.get("duration"))
@@ -467,16 +418,8 @@ def find_nearest_hr(
 
 
 def download_keep_gpx(gpx_data, keep_id):
-    try:
-        print(f"downloading keep_id {str(keep_id)} gpx")
-        file_path = os.path.join(GPX_FOLDER, str(keep_id) + ".gpx")
-        with open(file_path, "w") as fb:
-            fb.write(gpx_data)
-        return file_path
-    except Exception as e:
-        print(f"Something wrong to download keep gpx {str(e)}")
-        print(f"wrong id {keep_id}")
-        pass
+    print(f"downloading keep_id {str(keep_id)} gpx")
+    return download_gpx_file(gpx_data, keep_id, GPX_FOLDER)
 
 
 def download_keep_tcx(tcx_data, keep_id):
