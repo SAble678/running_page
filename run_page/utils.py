@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from datetime import datetime
 
@@ -120,3 +121,28 @@ def upload_file_to_strava(client, file_name, data_type, force_to_run=True):
         print(
             f"Uploading {data_type} file: {file_name} to strava, upload_id: {r.upload_id}."
         )
+
+
+def get_downloaded_ids(folder):
+    """Return list of file-stem IDs already present in *folder*."""
+    return [i.split(".")[0] for i in os.listdir(folder) if not i.startswith(".")]
+
+
+def upload_to_strava_with_retry(client, file_path, data_type, force_to_run=True):
+    """
+    Upload a file to Strava, retrying once on RateLimitTimeout.
+
+    Imports are deferred so the module can be loaded without stravalib
+    being installed (only callers that actually use this function need it).
+    """
+    from stravalib.exc import RateLimitTimeout, ActivityUploadFailed
+
+    try:
+        upload_file_to_strava(client, file_path, data_type, force_to_run)
+    except RateLimitTimeout as e:
+        timeout = e.timeout
+        print(f"Strava API Rate Limit Timeout. Retry in {timeout} seconds")
+        time.sleep(timeout)
+        upload_file_to_strava(client, file_path, data_type, force_to_run)
+    except ActivityUploadFailed as e:
+        print(f"Upload failed error {str(e)}")

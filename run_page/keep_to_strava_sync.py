@@ -7,9 +7,7 @@ from collections import namedtuple
 from config import GPX_FOLDER, OUTPUT_DIR
 from keep_sync import KEEP_SPORT_TYPES, get_all_keep_tracks
 from strava_sync import run_strava_sync
-from stravalib.exc import ActivityUploadFailed, RateLimitTimeout
-
-from utils import make_strava_client, upload_file_to_strava
+from utils import make_strava_client, upload_to_strava_with_retry
 
 """
 Only provide the ability to sync data from Keep's multiple sport types to Strava's corresponding sport types to help those who use multiple devices like me, the web page presentation still uses Strava (or refer to nike_to_strava_sync.py to modify it to suit you).
@@ -90,18 +88,8 @@ if __name__ == "__main__":
     uploaded_file_paths = []
     for track in new_tracks:
         if track.gpx_file_path is not None:
-            try:
-                upload_file_to_strava(client, track.gpx_file_path, "gpx", False)
-                uploaded_file_paths.append(track)
-            except RateLimitTimeout as e:
-                timeout = e.timeout
-                print(f"Strava API Rate Limit Timeout. Retry in {timeout} seconds\n")
-                time.sleep(timeout)
-                # try previous again
-                upload_file_to_strava(client, track.gpx_file_path, "gpx", False)
-                uploaded_file_paths.append(track)
-            except ActivityUploadFailed as e:
-                print(f"Upload failed error {str(e)}")
+            upload_to_strava_with_retry(client, track.gpx_file_path, "gpx", force_to_run=False)
+            uploaded_file_paths.append(track)
             # spider rule
             time.sleep(1)
         else:

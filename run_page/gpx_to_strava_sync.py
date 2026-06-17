@@ -5,8 +5,7 @@ import time
 import gpxpy as mod_gpxpy
 from config import GPX_FOLDER
 from strava_sync import run_strava_sync
-from stravalib.exc import ActivityUploadFailed, RateLimitTimeout
-from utils import get_strava_last_time, make_strava_client, upload_file_to_strava
+from utils import get_strava_last_time, make_strava_client, upload_to_strava_with_retry
 
 
 def get_to_generate_files(last_time):
@@ -63,17 +62,7 @@ if __name__ == "__main__":
     print(f"{len(to_upload_time_list)} gpx files is going to upload")
     for i in to_upload_time_list:
         gpx_file = to_upload_dict.get(i)
-        try:
-            upload_file_to_strava(client, gpx_file, "gpx")
-        except RateLimitTimeout as e:
-            timeout = e.timeout
-            print(f"Strava API Rate Limit Timeout. Retry in {timeout} seconds\n")
-            time.sleep(timeout)
-            # try previous again
-            upload_file_to_strava(client, gpx_file, "gpx")
-
-        except ActivityUploadFailed as e:
-            print(f"Upload faild error {str(e)}")
+        upload_to_strava_with_retry(client, gpx_file, "gpx")
         # spider rule
         time.sleep(1)
 

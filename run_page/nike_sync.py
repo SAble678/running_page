@@ -18,6 +18,7 @@ from config import (
     run_map,
 )
 from generator import Generator
+from gpx_utils import create_gpx_track, create_gpx_hr_extension
 from utils import adjust_time, make_activities_file
 
 # logging.basicConfig(level=logging.INFO)
@@ -178,15 +179,7 @@ def generate_gpx(title, latitude_data, longitude_data, elevation_data, heart_rat
         gpx: The GPX XML document
     """
 
-    gpx = gpxpy.gpx.GPX()
-    gpx.nsmap["gpxtpx"] = "http://www.garmin.com/xmlschemas/TrackPointExtension/v1"
-    gpx_track = gpxpy.gpx.GPXTrack()
-    gpx_track.name = title
-    gpx.tracks.append(gpx_track)
-
-    # Create first segment in our GPX track:
-    gpx_segment = gpxpy.gpx.GPXTrackSegment()
-    gpx_track.segments.append(gpx_segment)
+    gpx, gpx_segment = create_gpx_track(title)
 
     points_dict_list = []
 
@@ -236,13 +229,7 @@ def generate_gpx(title, latitude_data, longitude_data, elevation_data, heart_rat
         else:
             heart_rate_num = p.pop("heart_rate")
             point = gpxpy.gpx.GPXTrackPoint(**p)
-            gpx_extension_hr = ElementTree.fromstring(
-                f"""<gpxtpx:TrackPointExtension xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
-                <gpxtpx:hr>{heart_rate_num}</gpxtpx:hr>
-                </gpxtpx:TrackPointExtension>
-            """
-            )
-            point.extensions.append(gpx_extension_hr)
+            point.extensions.append(create_gpx_hr_extension(heart_rate_num))
         gpx_segment.points.append(point)
 
     return gpx.to_xml()

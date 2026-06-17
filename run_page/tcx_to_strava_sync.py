@@ -4,10 +4,9 @@ import time
 
 from config import TCX_FOLDER
 from strava_sync import run_strava_sync
-from stravalib.exc import RateLimitTimeout, ActivityUploadFailed
 from tcxreader.tcxreader import TCXReader
 
-from utils import make_strava_client, get_strava_last_time, upload_file_to_strava
+from utils import make_strava_client, get_strava_last_time, upload_to_strava_with_retry
 
 
 def get_to_generate_files(last_time):
@@ -58,18 +57,7 @@ if __name__ == "__main__":
     index = 1
     for i in to_upload_time_list:
         tcx_file = to_upload_dict.get(i)
-        try:
-            upload_file_to_strava(client, tcx_file, "tcx")
-        except RateLimitTimeout as e:
-            timeout = e.timeout
-            print(f"Strava API Rate Limit Timeout. Retry in {timeout} seconds")
-            print()
-            time.sleep(timeout)
-            # try previous again
-            upload_file_to_strava(client, tcx_file, "tcx")
-
-        except ActivityUploadFailed as e:
-            print(f"Upload failed error {str(e)}")
+        upload_to_strava_with_retry(client, tcx_file, "tcx")
         # spider rule
         time.sleep(1)
 
