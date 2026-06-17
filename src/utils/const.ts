@@ -1,8 +1,8 @@
-// Constants
-const MAPBOX_TOKEN =
-  // For security reasons, please avoid using the default public token provided by Mapbox as much as possible.
-  // Instead, manually add a new token and apply URL restrictions.
-  // (please refer to https://github.com/yihong0618/running_page/issues/643#issuecomment-2042668580)
+// Prefer the VITE_MAPBOX_TOKEN env var so forks don't leak the upstream token.
+// See https://github.com/yihong0618/running_page/issues/643
+const MAPBOX_TOKEN: string =
+  (typeof import.meta !== 'undefined' &&
+    (import.meta.env?.VITE_MAPBOX_TOKEN as string)) ||
   'pk.eyJ1IjoieWlob25nMDYxOCIsImEiOiJjbWYxdXR4YncwMTJtMm5zOTE4eTZpMGdtIn0.OnsXdwkZFztR8a5Ph_T-xg';
 const MUNICIPALITY_CITIES_ARR = [
   '北京市',
