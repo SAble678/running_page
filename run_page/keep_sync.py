@@ -476,7 +476,6 @@ def download_keep_gpx(gpx_data, keep_id):
     except Exception as e:
         print(f"Something wrong to download keep gpx {str(e)}")
         print(f"wrong id {keep_id}")
-        pass
 
 
 def download_keep_tcx(tcx_data, keep_id):
@@ -489,7 +488,6 @@ def download_keep_tcx(tcx_data, keep_id):
     except Exception as e:
         print(f"Something wrong to download keep tcx {str(e)}")
         print(f"wrong id {keep_id}")
-        pass
 
 
 def run_keep_sync(

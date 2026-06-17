@@ -106,7 +106,6 @@ def download_codoon_gpx(gpx_data, log_id):
             fb.write(gpx_data)
     except Exception as e:
         print(f"wrong id {log_id} error {str(e)}")
-        pass
 
 
 def formated_input(
@@ -252,7 +251,6 @@ def tcx_output(fit_array, run_data):
             f.write(str(xml_str))
     except Exception as e:
         print(f"empty database error {str(e)}")
-        pass
 
 
 def tcx_job(run_data):
@@ -496,8 +494,8 @@ class Codoon:
             return []
         try:
             points = [[p["latitude"], p["longitude"]] for p in points]
-        except Exception as e:
-            print(str(e))
+        except (KeyError, TypeError) as e:
+            print(f"Failed to parse lat/lng from points: {e}")
             points = []
         return points
 

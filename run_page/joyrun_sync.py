@@ -67,7 +67,6 @@ def download_joyrun_gpx(gpx_data, joyrun_id):
             fb.write(gpx_data)
     except Exception as e:
         print(f"wrong id {joyrun_id}: {e}")
-        pass
 
 
 def download_joyrun_tcx(tcx_data, joyrun_id):
@@ -78,7 +77,6 @@ def download_joyrun_tcx(tcx_data, joyrun_id):
             f.write(str(xml_str))
     except Exception as e:
         print(f"empty database error {str(e)}")
-        pass
 
 
 def formated_input(

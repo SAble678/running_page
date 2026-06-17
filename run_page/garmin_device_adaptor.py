@@ -44,10 +44,10 @@ def process_garmin_data(origin_file, use_fake_garmin_device):
             return BytesIO(origin_file_content)
 
         return do_process_garmin_data(origin_file_content, use_fake_garmin_device)
-    except Exception:
-        print("process garmin data failed, will use origin file")
+    except Exception as e:
+        print(f"process garmin data failed, will use origin file: {e}")
         traceback.print_exc()
-        return BytesIO(origin_file.read())
+        return BytesIO(origin_file_content)
 
 
 def do_process_garmin_data(file_content, use_fake_garmin_device):

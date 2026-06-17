@@ -116,7 +116,8 @@ def update_or_create_activity(session, run_activity):
                         )
                     )
                 # limit (only for the first time)
-                except Exception:
+                except Exception as e:
+                    print(f"Geocoding failed for ({start_point.lat}, {start_point.lon}), retrying: {e}")
                     try:
                         location_country = str(
                             g.reverse(
@@ -125,8 +126,8 @@ def update_or_create_activity(session, run_activity):
                                 timeout=15,
                             )
                         )
-                    except Exception:
-                        pass
+                    except Exception as e2:
+                        print(f"Geocoding retry also failed: {e2}")
 
             activity = Activity(
                 run_id=run_activity.id,
@@ -162,8 +163,10 @@ def update_or_create_activity(session, run_activity):
                 run_activity.map and run_activity.map.summary_polyline or ""
             )
     except Exception as e:
-        print(f"something wrong with {run_activity.id}")
-        print(str(e))
+        print(f"Failed to update_or_create activity {run_activity.id}: {e}")
+        import traceback
+
+        traceback.print_exc()
 
     return created
 

@@ -384,7 +384,6 @@ def download_keep_gpx(gpx_data, keep_id):
             fb.write(gpx_data)
     except Exception as e:
         print(f"wrong id {keep_id}: {str(e)}")
-        pass
 
 
 def prepare_track_points(sport_data, with_gpx):
