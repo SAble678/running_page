@@ -1,6 +1,9 @@
 import argparse
+import logging
 
 import garth
+
+logger = logging.getLogger(__name__)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -14,6 +17,10 @@ if __name__ == "__main__":
     )
     options = parser.parse_args()
     if options.is_cn:
+        logger.warning(
+            "SSL verification is disabled for garmin.cn due to known certificate issues. "
+            "This makes the connection vulnerable to MITM attacks."
+        )
         garth.configure(domain="garmin.cn", ssl_verify=False)
     garth.login(options.email, options.password)
     secret_string = garth.client.dumps()

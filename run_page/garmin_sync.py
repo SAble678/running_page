@@ -59,6 +59,10 @@ class Garmin:
             else GARMIN_COM_URL_DICT
         )
         if auth_domain and str(auth_domain).upper() == "CN":
+            logger.warning(
+                "SSL verification is disabled for garmin.cn due to known certificate issues. "
+                "This makes the connection vulnerable to MITM attacks."
+            )
             garth.configure(domain="garmin.cn", ssl_verify=False)
         self.modern_url = self.URL_DICT.get("MODERN_URL")
         garth.client.loads(secret_string)

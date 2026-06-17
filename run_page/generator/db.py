@@ -168,6 +168,11 @@ def update_or_create_activity(session, run_activity):
     return created
 
 
+def _quote_identifier(name):
+    """Double-quote a SQL identifier and escape any embedded quotes."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def add_missing_columns(engine, model):
     inspector = inspect(engine)
     table_name = model.__tablename__
@@ -181,11 +186,12 @@ def add_missing_columns(engine, model):
         with engine.connect() as conn:
             for column in missing_columns:
                 column_type = str(column.type)
-                conn.execute(
-                    text(
-                        f"ALTER TABLE {table_name} ADD COLUMN {column.name} {column_type}"
-                    )
+                stmt = "ALTER TABLE {} ADD COLUMN {} {}".format(
+                    _quote_identifier(table_name),
+                    _quote_identifier(column.name),
+                    column_type,
                 )
+                conn.execute(text(stmt))
 
 
 def init_db(db_path):
