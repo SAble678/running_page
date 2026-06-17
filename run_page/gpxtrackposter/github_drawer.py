@@ -109,8 +109,8 @@ class GithubDrawer(TracksDrawer):
                     ]
                 ]
                 # support windows or others doesn't support locale Name, by Hard code
-            except Exception as e:
-                print(str(e))
+            except (locale.Error, ValueError) as e:
+                print(f"Failed to get locale month names, using defaults: {e}")
                 month_names = [
                     "Jan",
                     "Feb",

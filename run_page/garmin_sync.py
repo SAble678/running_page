@@ -99,7 +99,7 @@ class Garmin:
                     "Exception occurred during data retrieval - perhaps session expired - trying relogin: %s"
                     % err
                 )
-                await self.fetch_data(url, retrying=True)
+                return await self.fetch_data(url, retrying=True)
 
     async def get_activities(self, start, limit):
         """
@@ -145,17 +145,18 @@ class Garmin:
                 res = await self.req.post(
                     self.upload_url, files=files, headers=self.headers
                 )
-                os.remove(data.filename)
-                f.close()
             except Exception as e:
-                print(str(e))
-                # just pass for now
+                print(f"Failed to upload {data.filename}: {e}")
                 continue
+            finally:
+                f.close()
+                if os.path.exists(data.filename):
+                    os.remove(data.filename)
             try:
                 resp = res.json()["detailedImportResult"]
                 print("garmin upload success: ", resp)
             except Exception as e:
-                print("garmin upload failed: ", e)
+                print(f"garmin upload failed (status {res.status_code}): {e}")
         await self.req.aclose()
 
     async def upload_activity_from_file(self, file):
@@ -169,16 +170,16 @@ class Garmin:
             res = await self.req.post(
                 self.upload_url, files=files, headers=self.headers
             )
-            f.close()
         except Exception as e:
-            print(str(e))
-            # just pass for now
+            print(f"Failed to upload {file}: {e}")
             return
+        finally:
+            f.close()
         try:
             resp = res.json()["detailedImportResult"]
             print("garmin upload success: ", resp)
         except Exception as e:
-            print("garmin upload failed: ", e)
+            print(f"garmin upload failed (status {res.status_code}): {e}")
 
     async def upload_activities_files(self, files):
         print("start upload activities to garmin!")

@@ -52,7 +52,8 @@ class IntervalsICU:
                 f.write(content)
 
             return output_path
-        except Exception:
+        except Exception as e:
+            print(f"Failed to download activity file {activity_id}: {e}")
             return None
 
 

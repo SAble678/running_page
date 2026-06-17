@@ -371,8 +371,7 @@ class Generator:
             activities = self.session.query(Activity).all()
             return [str(a.run_id) for a in activities]
         except Exception as e:
-            # pass the error
-            print(f"something wrong with {str(e)}")
+            print(f"Failed to load existing track IDs from DB: {e}")
             return []
 
     def get_old_tracks_dates(self):
@@ -384,6 +383,5 @@ class Generator:
             )
             return [str(a.start_date_local) for a in activities]
         except Exception as e:
-            # pass the error
-            print(f"something wrong with {str(e)}")
+            print(f"Failed to load existing track dates from DB: {e}")
             return []

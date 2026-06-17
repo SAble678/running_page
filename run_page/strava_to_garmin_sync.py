@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import sys
 from datetime import datetime
 
 from garmin_sync import Garmin
@@ -98,7 +99,11 @@ if __name__ == "__main__":
         )
         loop.run_until_complete(future)
     except Exception as err:
-        print(err)
+        import traceback
+
+        traceback.print_exc()
+        print(f"Strava to Garmin sync failed: {err}")
+        sys.exit(1)
 
     # Run the strava sync
     run_strava_sync(

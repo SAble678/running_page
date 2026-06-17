@@ -2,8 +2,8 @@ import sqlite3
 
 try:
     import pandas as pd
-except Exception:
-    raise Exception("please install pandas run: pip3 install pandas")
+except ImportError:
+    raise ImportError("please install pandas run: pip3 install pandas")
 from math import floor
 
 data = sqlite3.connect("run_page/data.db")

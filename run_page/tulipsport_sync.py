@@ -251,7 +251,6 @@ def save_activity_gpx(summary, detail, track):
             fb.write(gpx.to_xml())
     except Exception as e:
         print(f"saving tulipsport activity {activity_id} gpx occurs errors: {str(e)}")
-        pass
 
 
 # 郁金香运动的活动 ID 采用 UUID 模式，而 DB 主键使用 long 类型，无法有效存储，所以采用构造个人唯一的活动 ID

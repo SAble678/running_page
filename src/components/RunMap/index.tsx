@@ -287,7 +287,8 @@ const RunMap = ({
           setMapGeoData(data);
           setIsLoadingMapData(false);
         })
-        .catch(() => {
+        .catch((error) => {
+          console.error('Failed to load map geo data:', error);
           setIsLoadingMapData(false);
         });
     }
